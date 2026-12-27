@@ -77,6 +77,7 @@ void thread5_game_loop(UNUSED void *arg);
 void clear_frame_buffer(s32 color);
 void clear_viewport(Vp *viewport, s32 color);
 void make_viewport_clip_rect(Vp *viewport);
+void write_viewport_clip_rect(Gfx *command, Vp *viewport);
 void init_rcp(void);
 void end_master_display_list(void);
 void render_init(void);
@@ -87,5 +88,16 @@ void display_and_vsync(void);
 Gfx **alloc_next_dl(void);
 #define gDisplayListHead (*(gDisplayListEndInChunk - gDisplayListHeadInChunk >= 2 ? &gDisplayListHeadInChunk : alloc_next_dl()))
 #endif
+
+// Keep both commands together for interpolation, leaving a final slot for
+// the branch to the next display list chunk.
+static inline Gfx *display_list_pair_start(void) {
+#ifdef USE_SYSTEM_MALLOC
+    if (gDisplayListEndInChunk - gDisplayListHeadInChunk < 3) {
+        alloc_next_dl();
+    }
+#endif
+    return gDisplayListHead;
+}
 
 #endif // GAME_INIT_H

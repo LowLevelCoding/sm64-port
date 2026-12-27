@@ -7,6 +7,16 @@
 This repo does not include all assets necessary for compiling the game.
 A prior copy of the game is required to extract the assets.
 
+## Frame interpolation
+
+Press **F11** during play to toggle frame interpolation. The game saves the
+setting immediately in `sm64config.txt` in the working directory. You can also
+set `interpolation true` or `interpolation false` (default) before starting.
+
+On 64-bit desktop builds this targets 50 FPS for EU and 60 FPS for US/JP.
+Game logic and audio still update at 25 or 30 Hz. The animated head on the
+title screen keeps its original animation rate. No separate patch is needed.
+
 ## Building native executables
 
 ### Linux

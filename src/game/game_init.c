@@ -238,13 +238,17 @@ void draw_screen_borders(void) {
  * Defines the viewport scissoring rectangle.
  * Scissoring: https://jrra.zone/n64/doc/pro-man/pro12/12-03.htm#01
  */
-void make_viewport_clip_rect(Vp *viewport) {
+void write_viewport_clip_rect(Gfx *command, Vp *viewport) {
     s16 vpUlx = (viewport->vp.vtrans[0] - viewport->vp.vscale[0]) / 4 + 1;
     s16 vpPly = (viewport->vp.vtrans[1] - viewport->vp.vscale[1]) / 4 + 1;
     s16 vpLrx = (viewport->vp.vtrans[0] + viewport->vp.vscale[0]) / 4 - 1;
     s16 vpLry = (viewport->vp.vtrans[1] + viewport->vp.vscale[1]) / 4 - 1;
 
-    gDPSetScissor(gDisplayListHead++, G_SC_NON_INTERLACE, vpUlx, vpPly, vpLrx, vpLry);
+    gDPSetScissor(command, G_SC_NON_INTERLACE, vpUlx, vpPly, vpLrx, vpLry);
+}
+
+void make_viewport_clip_rect(Vp *viewport) {
+    write_viewport_clip_rect(gDisplayListHead++, viewport);
 }
 
 /**

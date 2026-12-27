@@ -1,4 +1,5 @@
 #include <stdlib.h>
+#include <stdio.h>
 
 #ifdef TARGET_WEB
 #include <emscripten.h>
@@ -59,12 +60,70 @@ void set_vblank_handler(UNUSED s32 index, UNUSED struct VblankHandler *handler, 
 }
 
 static uint8_t inited = 0;
+bool gfx_interpolation_enabled;
+static bool f11_down;
+
+static void save_config(void);
+
+static bool on_key_down(int scancode) {
+    if (scancode != 0x57) {
+        return keyboard_on_key_down(scancode);
+    }
+    if (!f11_down) {
+        f11_down = true;
+        configInterpolation = !configInterpolation;
+        save_config();
+        fprintf(stderr, "Frame interpolation %s\n", configInterpolation ? "enabled" : "disabled");
+    }
+    return true;
+}
+
+static bool on_key_up(int scancode) {
+    if (scancode == 0x57) {
+        f11_down = false;
+        return true;
+    }
+    return keyboard_on_key_up(scancode);
+}
+
+static void on_all_keys_up(void) {
+    f11_down = false;
+    keyboard_on_all_keys_up();
+}
 
 #include "game/game_init.h" // for gGlobalTimer
+static void restore_current_frame(void) {
+    extern void mtx_patch_interpolated(void);
+    extern void patch_screen_transition_interpolated(void);
+    extern void patch_title_screen_scales(void);
+    extern void patch_interpolated_dialog(s32 interpolate);
+    extern void patch_interpolated_hud(void);
+    extern void patch_interpolated_paintings(void);
+    extern void patch_interpolated_bubble_particles(void);
+    extern void patch_interpolated_snow_particles(u32 tick);
+
+    mtx_patch_interpolated();
+    patch_screen_transition_interpolated();
+    patch_title_screen_scales();
+    patch_interpolated_hud();
+    patch_interpolated_paintings();
+    patch_interpolated_bubble_particles();
+    patch_interpolated_snow_particles(gGlobalTimer);
+    // Dialog transforms start at the current position and advance half a tick.
+    patch_interpolated_dialog(gfx_interpolation_enabled);
+}
+
 void exec_display_list(struct SPTask *spTask) {
     if (!inited) {
         return;
     }
+    // The display list initially contains the midpoint between game ticks.
+    if (gfx_interpolation_enabled) {
+        gfx_run((Gfx *)spTask->task.t.data_ptr);
+        gfx_end_frame();
+        gfx_start_frame();
+    }
+    restore_current_frame();
     gfx_run((Gfx *)spTask->task.t.data_ptr);
 }
 
@@ -80,6 +139,8 @@ void exec_display_list(struct SPTask *spTask) {
 
 void produce_one_frame(void) {
     gfx_start_frame();
+    // Latch the mode for the entire game tick, including both presentations.
+    gfx_interpolation_enabled = configInterpolation;
     game_loop_one_iteration();
     
     int samples_left = audio_api->buffered();
@@ -179,7 +240,7 @@ void main_func(void) {
     gfx_init(wm_api, rendering_api, "Super Mario 64 PC-Port", configFullscreen);
     
     wm_api->set_fullscreen_changed_callback(on_fullscreen_changed);
-    wm_api->set_keyboard_callbacks(keyboard_on_key_down, keyboard_on_key_up, keyboard_on_all_keys_up);
+    wm_api->set_keyboard_callbacks(on_key_down, on_key_up, on_all_keys_up);
     
 #if HAVE_WASAPI
     if (audio_api == NULL && audio_wasapi.init()) {

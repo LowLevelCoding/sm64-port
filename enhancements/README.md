@@ -15,13 +15,11 @@ branch, make your changes to the code (but do not commit), then run `tools/creat
 
 The following enhancements are included in this directory:
 
-## 60 FPS - `60fps.patch`
+## Frame interpolation
 
-This patch is only supported when not targeting N64. It also currently requires a 64-bit platform. If compiled for a 32-bit platform, the game will run out of memory and crash.
-
-This allows the game to be rendered at 60 FPS instead of 30 FPS by interpolation.
-
-The Mario head intro is the only exception which is still rendered at 30 FPS.
+The changes from `60fps.patch` are integrated into the desktop port. Use
+**F11** to toggle interpolation (50 FPS for EU, 60 FPS for US/JP). The patch
+file is kept for reference and should not be applied again. Use a 64-bit build.
 
 ## Crash Screen - `crash.patch`
 

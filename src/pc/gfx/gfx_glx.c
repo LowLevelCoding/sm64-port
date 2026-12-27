@@ -19,14 +19,6 @@
 
 #define GFX_API_NAME "GLX - OpenGL"
 
-#ifdef VERSION_EU
-#define FRAME_INTERVAL_US_NUMERATOR 40000
-#define FRAME_INTERVAL_US_DENOMINATOR 1
-#else
-#define FRAME_INTERVAL_US_NUMERATOR 100000
-#define FRAME_INTERVAL_US_DENOMINATOR 3
-#endif
-
 const struct {
     const char *name;
     int scancode;
@@ -340,6 +332,7 @@ static void gfx_glx_init(const char *game_name, bool start_in_fullscreen) {
     GLXContext glc = glXCreateContext(glx.dpy, vi, NULL, GL_TRUE);
     glXMakeCurrent(glx.dpy, glx.win, glc);
     
+    XkbSetDetectableAutoRepeat(glx.dpy, True, NULL);
     init_keymap();
     
     const char *extensions = glXQueryExtensionsString(glx.dpy, screen);
@@ -453,7 +446,7 @@ static bool gfx_glx_start_frame(void) {
 }
 
 static void gfx_glx_swap_buffers_begin(void) {
-    glx.wanted_ust += FRAME_INTERVAL_US_NUMERATOR; // advance 1/30 seconds on JP/US or 1/25 seconds on EU
+    glx.wanted_ust += FRAME_INTERVAL_US_NUMERATOR;
     
     if (!glx.has_oml_sync_control && !glx.has_sgi_video_sync) {
         glFlush();

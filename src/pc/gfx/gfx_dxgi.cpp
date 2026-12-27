@@ -32,14 +32,6 @@
 #define WINCLASS_NAME L"N64GAME"
 #define GFX_API_NAME "DirectX"
 
-#ifdef VERSION_EU
-#define FRAME_INTERVAL_US_NUMERATOR 40000
-#define FRAME_INTERVAL_US_DENOMINATOR 1
-#else
-#define FRAME_INTERVAL_US_NUMERATOR 100000
-#define FRAME_INTERVAL_US_DENOMINATOR 3
-#endif
-
 using namespace Microsoft::WRL; // For ComPtr
 
 static struct {
@@ -464,7 +456,7 @@ static bool gfx_dxgi_start_frame(void) {
         }
         dxgi.length_in_vsync_frames = vsyncs_to_wait;
     } else {
-        dxgi.length_in_vsync_frames = 2;
+        dxgi.length_in_vsync_frames = gfx_interpolation_enabled ? 1 : 2;
     }
 
     return true;

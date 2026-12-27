@@ -26,7 +26,8 @@
 
 static SDL_Window *wnd;
 static int inverted_scancode_table[512];
-static int vsync_enabled = 0;
+static int refresh_rate;
+static int last_interval = -1;
 static unsigned int window_width = DESIRED_SCREEN_WIDTH;
 static unsigned int window_height = DESIRED_SCREEN_HEIGHT;
 static bool fullscreen_state;
@@ -109,7 +110,7 @@ static void set_fullscreen(bool on, bool call_callback) {
     }
 }
 
-int test_vsync(void) {
+static void test_vsync(void) {
     // Even if SDL_GL_SetSwapInterval succeeds, it doesn't mean that VSync actually works.
     // A 60 Hz monitor should have a swap interval of 16.67 milliseconds.
     // Try to detect the length of a vsync by swapping buffers some times.
@@ -136,19 +137,8 @@ int test_vsync(void) {
     SDL_GL_SwapWindow(wnd);
     end = SDL_GetTicks();
 
-    float average = 4.0 * 1000.0 / (end - start);
-
-    vsync_enabled = 1;
-    if (average > 27 && average < 33) {
-        SDL_GL_SetSwapInterval(1);
-    } else if (average > 57 && average < 63) {
-        SDL_GL_SetSwapInterval(2);
-    } else if (average > 86 && average < 94) {
-        SDL_GL_SetSwapInterval(3);
-    } else if (average > 115 && average < 125) {
-        SDL_GL_SetSwapInterval(4);
-    } else {
-        vsync_enabled = 0;
+    if (end != start) {
+        refresh_rate = (4000 + (end - start) / 2) / (end - start);
     }
 }
 
@@ -175,8 +165,6 @@ static void gfx_sdl_init(const char *game_name, bool start_in_fullscreen) {
 
     SDL_GL_SetSwapInterval(1);
     test_vsync();
-    if (!vsync_enabled)
-        puts("Warning: VSync is not enabled or not working. Falling back to timer for synchronization");
 
     for (size_t i = 0; i < sizeof(windows_scancode_table) / sizeof(SDL_Scancode); i++) {
         inverted_scancode_table[windows_scancode_table[i]] = i;
@@ -257,6 +245,9 @@ static void gfx_sdl_handle_events(void) {
                 break;
 #endif
             case SDL_WINDOWEVENT:
+                if (event.window.event == SDL_WINDOWEVENT_FOCUS_LOST && on_all_keys_up_callback) {
+                    on_all_keys_up_callback();
+                }
                 if (event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
                     window_width = event.window.data1;
                     window_height = event.window.data2;
@@ -273,18 +264,28 @@ static bool gfx_sdl_start_frame(void) {
 }
 
 static void sync_framerate_with_timer(void) {
-    // Number of milliseconds a frame should take (30 fps)
-    const Uint32 FRAME_TIME = 1000 / 30;
-    static Uint32 last_time;
-    Uint32 elapsed = SDL_GetTicks() - last_time;
-
-    if (elapsed < FRAME_TIME)
-        SDL_Delay(FRAME_TIME - elapsed);
-    last_time += FRAME_TIME;
+    static double deadline;
+    double now = SDL_GetTicks();
+    if (deadline == 0 || now - deadline > 100 || deadline - now > 100) {
+        deadline = now;
+    }
+    deadline += (double) FRAME_INTERVAL_US_NUMERATOR / (1000 * FRAME_INTERVAL_US_DENOMINATOR);
+    if (deadline > now) {
+        SDL_Delay((Uint32) (deadline - now));
+    }
 }
 
 static void gfx_sdl_swap_buffers_begin(void) {
-    if (!vsync_enabled) {
+    const int fps = 1000000 * FRAME_INTERVAL_US_DENOMINATOR / FRAME_INTERVAL_US_NUMERATOR;
+    int interval = (refresh_rate + fps / 2) / fps;
+    if (abs(refresh_rate - interval * fps) > 3) {
+        interval = 0;
+    }
+    if (last_interval != interval) {
+        SDL_GL_SetSwapInterval(interval);
+        last_interval = interval;
+    }
+    if (!interval || SDL_GL_GetSwapInterval() != interval) {
         sync_framerate_with_timer();
     }
 

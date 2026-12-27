@@ -4,6 +4,23 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+// Keep the clock units fixed when switching between one and two draws per tick.
+#ifdef __cplusplus
+extern "C" {
+#endif
+extern bool gfx_interpolation_enabled;
+#ifdef __cplusplus
+}
+#endif
+
+#ifdef VERSION_EU
+#define FRAME_INTERVAL_US_NUMERATOR (gfx_interpolation_enabled ? 20000 : 40000)
+#define FRAME_INTERVAL_US_DENOMINATOR 1
+#else
+#define FRAME_INTERVAL_US_NUMERATOR (gfx_interpolation_enabled ? 50000 : 100000)
+#define FRAME_INTERVAL_US_DENOMINATOR 3
+#endif
+
 struct GfxWindowManagerAPI {
     void (*init)(const char *game_name, bool start_in_fullscreen);
     void (*set_keyboard_callbacks)(bool (*on_key_down)(int scancode), bool (*on_key_up)(int scancode), void (*on_all_keys_up)(void));
