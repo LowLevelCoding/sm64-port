@@ -230,6 +230,7 @@ static u8 *alloc_ia8_text_from_i1(u16 *in, s16 width, s16 height) {
     return out;
 }
 
+#ifndef VERSION_EU
 void render_generic_char(u8 c) {
     void **fontLUT;
     void *packedTexture;
@@ -252,55 +253,50 @@ void render_generic_char(u8 c) {
     gDPSetTextureImage(gDisplayListHead++, G_IM_FMT_IA, G_IM_SIZ_16b, 1, VIRTUAL_TO_PHYSICAL(packedTexture));
 #endif
     gSPDisplayList(gDisplayListHead++, dl_ia_text_tex_settings);
-#ifdef VERSION_EU
-    gSPTextureRectangleFlip(gDisplayListHead++, gDialogX << 2, (gDialogY - 16) << 2,
-                            (gDialogX + 8) << 2, gDialogY << 2, G_TX_RENDERTILE, 8 << 6, 4 << 6, 1 << 10, 1 << 10);
-#endif
 }
+#endif
 
 #ifdef VERSION_EU
-u8 *alloc_ia4_tex_from_i1(u8 *in, s16 width, s16 height) {
-    u32 size = (u32) width * (u32) height;
-    u8 *out;
-    s32 inPos;
-    s16 outPos;
-    u8 bitMask;
+// Offset the flipped 16x8 texture by half a texel for bilinear sampling.
+#define EU_FONT_S ((16 << 5) - 16)
+#define EU_FONT_T ((8 << 5) - 16)
 
-    outPos = 0;
-    out = (u8 *) alloc_display_list(size);
+// The PC texture cache keys on address, so each glyph needs persistent storage.
+static u8 *get_ia4_font_glyph(u8 c) {
+    static u8 glyphs[256][64];
+    static u8 ready[256];
+    u8 *out = glyphs[c];
+    void **fontLUT;
+    const u8 *in;
 
-    if (out == NULL) {
-        return NULL;
+    if (ready[c]) {
+        return out;
     }
 
-    for (inPos = 0; inPos < (width * height) / 4; inPos++) {
-        bitMask = 0x80;
-        while (bitMask != 0) {
-            out[outPos] = (in[inPos] & bitMask) ? 0xF0 : 0x00;
-            bitMask /= 2;
-            out[outPos] = (in[inPos] & bitMask) ? out[outPos] + 0x0F : out[outPos];
-            bitMask /= 2;
-            outPos++;
-        }
+    fontLUT = segmented_to_virtual(main_font_lut);
+    in = segmented_to_virtual(fontLUT[c]);
+    // Keep intensity white even for transparent texels so filtering only blends alpha.
+    for (int i = 0; i < 64; i++) {
+        u8 bits = in[i / 4] >> (6 - 2 * (i % 4));
+        out[i] = 0xEE | ((bits & 2) << 3) | (bits & 1);
     }
 
+    ready[c] = TRUE;
     return out;
 }
 
 void render_generic_char_at_pos(s16 xPos, s16 yPos, u8 c) {
-    void **fontLUT;
-    void *packedTexture;
-    void *unpackedTexture;
-
-    fontLUT = segmented_to_virtual(main_font_lut);
-    packedTexture = segmented_to_virtual(fontLUT[c]);
-    unpackedTexture = alloc_ia4_tex_from_i1(packedTexture, 8, 8);
+    u8 *unpackedTexture = get_ia4_font_glyph(c);
 
     gDPPipeSync(gDisplayListHead++);
     gDPSetTextureImage(gDisplayListHead++, G_IM_FMT_IA, G_IM_SIZ_16b, 1, VIRTUAL_TO_PHYSICAL(unpackedTexture));
     gSPDisplayList(gDisplayListHead++, dl_ia_text_tex_settings);
     gSPTextureRectangleFlip(gDisplayListHead++, xPos << 2, (yPos - 16) << 2, (xPos + 8) << 2, yPos << 2,
-                            G_TX_RENDERTILE, 8 << 6, 4 << 6, 1 << 10, 1 << 10);
+                            G_TX_RENDERTILE, EU_FONT_S, EU_FONT_T, 1 << 10, 1 << 10);
+}
+
+void render_generic_char(u8 c) {
+    render_generic_char_at_pos(gDialogX, gDialogY, c);
 }
 
 void render_lowercase_diacritic(s16 *xPos, s16 *yPos, u8 letter, u8 diacritic) {
@@ -1001,9 +997,7 @@ void render_generic_dialog_char_at_pos(struct DialogEntry *dialog, s16 x, s16 y,
     s16 tmpY;
     s16 xCoord;
     s16 yCoord;
-    void **fontLUT;
-    void *packedTexture;
-    void *unpackedTexture;
+    u8 *unpackedTexture;
 
     width = (8.0 - (gDialogBoxScale * 0.8));
     height = (16.0 - (gDialogBoxScale * 0.8));
@@ -1012,14 +1006,12 @@ void render_generic_dialog_char_at_pos(struct DialogEntry *dialog, s16 x, s16 y,
     xCoord = (tmpX + (x / gDialogBoxScale));
     yCoord = (tmpY + (y / gDialogBoxScale));
 
-    fontLUT = segmented_to_virtual(main_font_lut);
-    packedTexture = segmented_to_virtual(fontLUT[c]);
-    unpackedTexture = alloc_ia4_tex_from_i1(packedTexture, 8, 8);
+    unpackedTexture = get_ia4_font_glyph(c);
 
     gDPSetTextureImage(gDisplayListHead++, G_IM_FMT_IA, G_IM_SIZ_16b, 1, VIRTUAL_TO_PHYSICAL(unpackedTexture));
     gSPDisplayList(gDisplayListHead++, dl_ia_text_tex_settings);
     gSPTextureRectangleFlip(gDisplayListHead++, xCoord << 2, (yCoord - height) << 2,
-                            (xCoord + width) << 2, yCoord << 2, G_TX_RENDERTILE, 8 << 6, 4 << 6, 1 << 10, 1 << 10);
+                            (xCoord + width) << 2, yCoord << 2, G_TX_RENDERTILE, EU_FONT_S, EU_FONT_T, 1 << 10, 1 << 10);
 }
 #endif
 
