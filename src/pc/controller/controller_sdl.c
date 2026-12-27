@@ -17,6 +17,10 @@ static bool init_ok;
 static SDL_GameController *sdl_cntrl;
 
 static void controller_sdl_init(void) {
+#if (defined(__linux__) || defined(__BSD__)) && defined(SDL_HINT_NO_SIGNAL_HANDLERS)
+    // GLX handles window events, so SDL_QUIT from SIGINT/SIGTERM would go unread.
+    SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
+#endif
     if (SDL_Init(SDL_INIT_GAMECONTROLLER) != 0) {
         fprintf(stderr, "SDL init error: %s\n", SDL_GetError());
         return;

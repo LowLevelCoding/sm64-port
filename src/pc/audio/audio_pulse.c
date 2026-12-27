@@ -14,7 +14,6 @@ static struct {
     pa_context *context;
     pa_stream *stream;
     pa_buffer_attr attr;
-    bool write_complete;
 } pas;
 
 static void pas_context_state_cb(pa_context *c, void *userdata) {
@@ -39,11 +38,6 @@ static void pas_stream_state_cb(pa_stream *s, void *userdata) {
         default:
             break;
     }
-}
-
-static void pas_stream_write_cb(UNUSED pa_stream *s, UNUSED size_t length, UNUSED void *userdata) {
-    //size_t ws = pa_stream_writable_size(pas.stream);
-    //printf("write cb: %d %d\n", (int)length, (int)ws);
 }
 
 static bool audio_pulse_init(void) {
@@ -94,7 +88,6 @@ static bool audio_pulse_init(void) {
     
     done = false;
     pa_stream_set_state_callback(pas.stream, pas_stream_state_cb, &done);
-    pa_stream_set_write_callback(pas.stream, pas_stream_write_cb, NULL);
     if (pa_stream_connect_playback(pas.stream, NULL, &attr, PA_STREAM_ADJUST_LATENCY, NULL, NULL) < 0) {
         goto fail;
     }
@@ -131,69 +124,55 @@ fail:
     return false;
 }
 
-static void pas_update_complete(UNUSED pa_stream *stream, UNUSED int success, void *userdata) {
-    *(bool *)userdata = true;
-}
-
-static void pas_update(void) {
-    bool done = false;
-    pa_stream_update_timing_info(pas.stream, pas_update_complete, &done);
-    while (!done) {
-        pa_mainloop_iterate(pas.mainloop, true, NULL);
+// Audio shares the game thread. Service pending events without waiting for the server.
+static size_t pas_writable(void) {
+    for (int i = 0; i < 8; i++) {
+        int dispatched = pa_mainloop_iterate(pas.mainloop, false, NULL);
+        if (dispatched < 0 || pa_stream_get_state(pas.stream) != PA_STREAM_READY) {
+            return 0;
+        }
+        if (dispatched == 0) {
+            break;
+        }
     }
-}
 
-static void pas_write_complete(UNUSED void *p) {
-    pas.write_complete = true;
+    size_t writable = pa_stream_writable_size(pas.stream);
+    return writable == (size_t)-1 ? 0 : writable;
 }
 
 static int audio_pulse_buffered(void) {
-    if (pas.stream == NULL) {
-        return 0;
-    }
-    pas_update();
-    const pa_timing_info *info = pa_stream_get_timing_info(pas.stream);
-    if (info == NULL) {
-        printf("pa_stream_get_timing_info failed, state is %d\n", pa_stream_get_state(pas.stream));
-    }
-    /*int diff = info->write_index - info->read_index + (int)(info->sink_usec * 0.128);
-    pa_usec_t usec;
-    pa_stream_get_time(pas.stream, &usec);
-    int32_t t = info->timestamp.tv_sec * 1000000 + info->timestamp.tv_usec - (usec - info->transport_usec);
-    static int t0;
-    if (t0 == 0) t0 = t;*/
-    
-    /*int r = pa_mainloop_iterate(pas.mainloop, false, NULL);
-    size_t ws = pa_stream_writable_size(pas.stream);
-    printf("Writable: %d (%d) %d %d %d %d %llu %d\n", (int)ws, r, (int)(info->write_index - info->read_index), diff, (int)info->sink_usec, (int)info->transport_usec, (unsigned long long)usec, t - t0);*/
-    //return (pas.attr.tlength - ws) / 4;
-    return (info->write_index - info->read_index) / 4;
+    size_t writable = pas_writable();
+    return writable < pas.attr.tlength ? (pas.attr.tlength - writable) / 4 : 0;
 }
 
 static int audio_pulse_get_desired_buffered(void) {
-    return 1100;
+    // The server can negotiate a smaller target. Leave room for the
+    // sample-count controller to switch back to shorter audio frames.
+    unsigned int half_target = pas.attr.tlength / (2 * 4);
+    return half_target < 1100 ? half_target : 1100;
 }
 
 static void audio_pulse_play(const uint8_t *buf, size_t len) {
-    if (pas.stream == NULL) {
-        if (!audio_pulse_init()) {
-            return;
-        }
-    }
-    //size_t ws = pa_stream_writable_size(pas.stream);
-    size_t ws = pas.attr.maxlength - audio_pulse_buffered() * 4;
-    if (ws < len) {
-        //printf("Warning: can't write everything: %d vs %d\n", (int)len, (int)ws);
-        len = ws;
-    }
-    if (pa_stream_write(pas.stream, buf, len, pas_write_complete, 0LL, PA_SEEK_RELATIVE) < 0) {
-        printf("pa_stream_write failed\n");
+    size_t writable = pas_writable();
+    if (writable == 0 || len == 0) {
         return;
     }
-    while (!pas.write_complete) {
-        pa_mainloop_iterate(pas.mainloop, true, NULL);
+
+    // A request can be smaller than one game frame. Allow the full frame
+    // when it fits in the stream buffer, even if it exceeds the target latency.
+    size_t buffered = writable < pas.attr.tlength ? pas.attr.tlength - writable : 0;
+    if (buffered >= pas.attr.maxlength) {
+        return;
     }
-    pas.write_complete = false;
+    if (len > pas.attr.maxlength - buffered) {
+        len = (pas.attr.maxlength - buffered) / 4 * 4;
+    }
+
+    // NULL makes PulseAudio copy the stack buffer before this frame returns.
+    if (len && pa_stream_write(pas.stream, buf, len, NULL, 0, PA_SEEK_RELATIVE) < 0) {
+        fprintf(stderr, "pa_stream_write failed\n");
+    }
+    pa_mainloop_iterate(pas.mainloop, false, NULL);
 }
 
 struct AudioAPI audio_pulse = {
